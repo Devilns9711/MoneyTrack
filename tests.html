@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MoneyTrack engine tests</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; background: #0b0d12; color: #eceef3; }
+    li.pass { color: #34d399; } li.fail { color: #f87171; }
+  </style>
+</head>
+<body>
+  <h1>MoneyTrack engine tests</h1>
+  <p>Runs in memory. Your real data is not touched.</p>
+  <h2 id="result"></h2>
+  <ul id="list"></ul>
+
+  <script src="assets/js/storage.js"></script>
+  <script src="assets/js/database.js"></script>
+  <script src="assets/js/money.js"></script>
+  <script src="assets/js/calculations.js"></script>
+  <script src="assets/js/validation.js"></script>
+  <script>
+    (function (MT) {
+      'use strict';
+      MT.storage.useMemory();
+      let passed = 0;
+      let failed = 0;
+      function test(name, fn) {
+        const li = document.createElement('li');
+        try { fn(); passed++; li.className = 'pass'; li.textContent = '✓ ' + name; }
+        catch (e) { failed++; li.className = 'fail'; li.textContent = '✗ ' + name + ' — ' + e.message; }
+        document.getElementById('list').append(li);
+      }
+      const equal = (a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error('expected ' + JSON.stringify(b) + ', got ' + JSON.stringify(a)); };
+      const blocked = (fn) => { try { fn(); } catch (e) { return; } throw new Error('change should have been blocked'); };
+      const state = () => MT.db.state();
+      const totals = () => { const s = MT.calc.summary(state()); return [s.total / 100, s.reserved / 100, s.available / 100]; };
+      const today = MT.dates.today();
+      const spend = (title, rupees, allocationId) => MT.db.addTransaction({ type: 'expense', title, amountPaise: rupees * 100, categoryId: 'expense-other', source: '', date: today, paymentMethod: 'UPI', allocationId: allocationId || null, notes: '' });
+      const earn = (title, rupees) => MT.db.addTransaction({ type: 'income', title, amountPaise: rupees * 100, categoryId: 'income-other', source: '', date: today, paymentMethod: 'UPI', allocationId: null, notes: '' });
+      const allocate = (title, rupees) => MT.db.createAllocation({ title, amountPaise: rupees * 100, purpose: '', date: today, targetDate: '', priority: 'medium', notes: '' });
+
+      test('money: parses without floating point', () => {
+        equal(['0.1', '1,00,000', '1,000.5', '19.99', '₹ 250'].map(MT.money.parse), [10, 10000000, 100050, 1999, 25000]);
+        equal(['', '-5', '1.234', '1,5', 'abc', '1e5'].map(MT.money.parse), [null, null, null, null, null, null]);
+      });
+      test('money: Indian formatting', () => equal([MT.money.format(10000000), MT.money.format(150)], ['₹1,00,000', '₹1.50']));
+      test('dates: rejects impossible dates', () => equal(['2026-02-29', '2028-02-29', '2026-13-01'].map(MT.dates.valid), [false, true, false]));
+
+      let college, shopping, emergency, shopExpense, salary;
+      test('acceptance 1: add income ₹10,000', () => { salary = earn('Money', 10000); equal(totals(), [10000, 0, 10000]); });
+      test('acceptance 2: three allocations', () => {
+        college = allocate('College', 2000); shopping = allocate('Shopping', 1000); emergency = allocate('Emergency', 1000);
+        equal(totals(), [10000, 4000, 6000]);
+      });
+      test('acceptance 3: spend ₹300 from Shopping', () => { shopExpense = spend('Shirt', 300, shopping.id); equal(totals(), [9700, 3700, 6000]); });
+      test('acceptance 4: release remaining Shopping money', () => { MT.db.releaseAllocation(shopping.id, 70000); equal(totals(), [9700, 3000, 6700]); });
+      test('acceptance 5: spend ₹200 unallocated', () => { spend('Snacks', 200); equal(totals(), [9500, 3000, 6500]); });
+      test('acceptance 6: complete Shopping, delete its expense', () => {
+        MT.db.closeAllocation(shopping.id, 'completed');
+        MT.db.deleteTransaction(shopExpense.id);
+        equal(totals(), [9800, 3000, 6800]);
+        equal(state().allocations.find((a) => a.id === shopping.id).status, 'completed');
+      });
+
+      test('rule: unallocated expense cannot exceed Available', () => blocked(() => spend('Too much', 6801)));
+      test('rule: linked expense cannot exceed remaining', () => blocked(() => spend('Fees', 2001, college.id)));
+      test('rule: closed allocation blocks new expenses', () => blocked(() => spend('Late', 1, shopping.id)));
+      test('rule: cannot allocate more than Available', () => blocked(() => allocate('Big', 6801)));
+      test('rule: cannot delete income that is already reserved', () => blocked(() => MT.db.deleteTransaction(salary.id)));
+      test('rule: cannot lower an allocation below what was spent', () => {
+        const fees = spend('Fees', 500, college.id);
+        blocked(() => MT.db.changeAllocationAmount(college.id, 40000));
+        equal(totals(), [9300, 2500, 6800]);
+        MT.db.deleteTransaction(fees.id);
+      });
+      test('rule: amount change moves money between Available and Reserved', () => {
+        MT.db.changeAllocationAmount(emergency.id, 150000);
+        equal(totals(), [9800, 3500, 6300]);
+      });
+      test('rule: blocked change leaves stored data untouched', () => {
+        const before = MT.storage.get('transactions');
+        blocked(() => spend('Huge', 999999));
+        equal(MT.storage.get('transactions') === before, true);
+      });
+      test('rule: opening balance is not income', () => {
+        MT.db.saveSettings({ openingBalancePaise: 100000 });
+        const s = MT.calc.summary(state());
+        equal([s.total, s.income], [1080000, 1000000]);
+        MT.db.saveSettings({ openingBalancePaise: 0 });
+      });
+      test('budget: percentage and warning level', () => {
+        const b = { amountPaise: 25000, categoryId: null, start: today, end: today };
+        const s = MT.calc.budgetStats(state(), b);
+        equal([s.spent, s.percent, s.level], [20000, 80, 'warn']);
+      });
+      test('backup → reset → import restores balances', () => {
+        const file = JSON.stringify(MT.db.buildBackup());
+        const before = totals();
+        MT.db.reset();
+        equal(totals(), [0, 0, 0]);
+        const result = MT.validation.backup(file);
+        equal(result.errors, []);
+        MT.db.replaceAll(result.data);
+        equal(totals(), before);
+      });
+      test('import: rejects broken references and bad finances', () => {
+        const file = MT.db.buildBackup();
+        file.data.allocationHistory = file.data.allocationHistory.filter((h) => h.type !== 'created');
+        equal(MT.validation.backup(JSON.stringify(file)).ok, false);
+        const poor = MT.db.buildBackup();
+        poor.data.transactions = poor.data.transactions.filter((t) => t.type !== 'income');
+        equal(MT.validation.backup(JSON.stringify(poor)).ok, false);
+        equal(MT.validation.backup('{oops').ok, false);
+      });
+      test('CSV: escapes quotes and blocks formulas', () => {
+        earn('=SUM(A1), "x"', 1);
+        equal(MT.db.buildCSV(state()).includes('"\'=SUM(A1), ""x"""'), true);
+      });
+      test('corrupted storage is not overwritten', () => {
+        MT.storage.set('transactions', '{broken');
+        MT.db.reload();
+        equal(state().problems.length > 0, true);
+        blocked(() => earn('x', 5));
+        equal(MT.storage.get('transactions'), '{broken');
+      });
+
+      document.getElementById('result').textContent = passed + ' passed, ' + failed + ' failed';
+    })(window.MT);
+  </script>
+</body>
+</html>
