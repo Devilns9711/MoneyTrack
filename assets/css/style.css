@@ -1,0 +1,78 @@
+/* style.css — tokens, base and layout. */
+:root {
+  --bg: #0b0d12; --surface: #13161e; --surface-2: #1b1f29; --border: #282d3a;
+  --text: #eceef3; --muted: #9ba3b4;
+  --income: #34d399; --expense: #f87171; --alloc: #60a5fa; --warn: #fb923c;
+  --primary-bg: #eceef3; --primary-text: #0b0d12;
+  --danger-bg: #b91c1c;
+  --shadow: 0 16px 48px rgba(0, 0, 0, .5);
+  --radius: 14px; --side: 252px;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #f5f6f8; --surface: #ffffff; --surface-2: #eef0f4; --border: #dde1e8;
+  --text: #161a23; --muted: #566072;
+  --income: #047857; --expense: #b91c1c; --alloc: #1d4ed8; --warn: #b45309;
+  --primary-bg: #161a23; --primary-text: #ffffff;
+  --shadow: 0 16px 48px rgba(22, 26, 35, .18);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  transition: background-color .25s, color .25s;
+}
+h1, h2, h3, p { margin: 0; overflow-wrap: anywhere; }
+h1 { font-size: 1.6rem; letter-spacing: -.02em; line-height: 1.2; }
+h2 { font-size: 1.02rem; }
+h3 { font-size: .9rem; color: var(--muted); margin: 8px 0; }
+a { color: var(--alloc); }
+:focus-visible { outline: 2px solid var(--alloc); outline-offset: 2px; }
+.icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.muted { color: var(--muted); }
+.small { font-size: .82rem; }
+.pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.skip { position: absolute; left: 8px; top: -60px; z-index: 100; background: var(--surface); padding: 12px; }
+.skip:focus { top: 8px; }
+
+/* layout */
+.sidebar {
+  position: fixed; inset: 0 auto 0 0; width: var(--side); padding: 18px 14px;
+  display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
+  background: var(--surface); border-right: 1px solid var(--border);
+}
+.sidebar nav { display: flex; flex-direction: column; gap: 2px; }
+.main { margin-left: var(--side); padding: 28px clamp(16px, 3vw, 40px) 48px; min-width: 0; }
+#view { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+#view:focus { outline: none; }
+#view.enter { animation: rise .25s ease-out; }
+.topbar, .bottomnav, .drawer { display: none; }
+
+.logo { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 700; font-size: 1.1rem; color: var(--text); text-decoration: none; }
+.logo-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--income); color: var(--bg); }
+.nav-link {
+  display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px;
+  border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; text-decoration: none; cursor: pointer;
+}
+.nav-link:hover { background: var(--surface-2); color: var(--text); }
+.nav-link[aria-current="page"] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.side-summary { margin-top: auto; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: .85rem; display: grid; gap: 4px; }
+
+.page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.grid.cards { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); align-items: stretch; }
+.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.row { display: flex; align-items: center; gap: 6px; }
+.row-between { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.back { display: inline-flex; align-items: center; min-height: 44px; align-self: flex-start; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
